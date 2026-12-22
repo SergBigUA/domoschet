@@ -25,6 +25,13 @@ h1{margin:0;font-size:32px;font-weight:900;color:var(--acc)}
 header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
 header button{width:auto}
 .total b{display:block;font-size:40px;font-variant-numeric:tabular-nums}
+.split{display:flex;gap:8px;margin:8px 0}
+.split div{flex:1;background:#ffffff26;border-radius:10px;padding:10px}
+.split strong{display:block;font-size:20px}
+[hidden]{display:none!important}
+.bar{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:4px}
+.bar span{width:64px}
+.bar i{display:block;height:12px;background:var(--acc);border-radius:6px}
 .info{margin:8px 0 0;font-variant-numeric:tabular-nums}
 img{max-width:100%;border-radius:8px;margin-top:8px}
 .row{display:flex;justify-content:space-between;text-align:left;margin-top:8px}
@@ -32,10 +39,14 @@ summary{cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
-<main>
+<main id="lock" hidden><section><h2>🔒 Домосчёт</h2>
+<label for="pin">Пароль</label><input type="password" id="pin">
+<p><button class="main" id="enter">Войти</button></p><button id="finger" hidden>Войти по отпечатку</button>
+<p id="lmsg" role="status"></p></section></main>
+<main id="app" hidden>
 <header><h1>🏡 Домосчёт</h1><button id="theme"></button></header>
 <label for="month">Месяц</label><input type="month" id="month">
-<section class="total" style="margin-top:12px">К оплате<b id="total">0</b><span id="parts"></span></section>
+<section class="total" style="margin-top:12px">К оплате<b id="total">0</b><div class="split"><div>🏠 Аренда<strong id="srent"></strong></div><div>💡 Коммунальные<strong id="sutil"></strong></div></div><small id="parts"></small></section>
 <div id="meters"></div>
 <section>
 <label for="el">Свет, сумма</label><input id="el" inputmode="decimal">
@@ -46,8 +57,13 @@ summary{cursor:pointer;font-weight:600}
 <button class="main" id="save">Сохранить месяц</button>
 <p><button id="share">Отправить фото арендодателю</button></p>
 <p id="msg" role="status"></p>
+<section><h2>График за 6 месяцев</h2><div id="chart"></div></section>
 <section><h2>Архив</h2><div id="arch"></div></section>
-<section><details><summary>Тарифы и резервная копия</summary>
+<section><details><summary>Тарифы, защита и резервная копия</summary>
+<label for="np">Новый пароль (не короче 4 знаков)</label><input type="password" id="np">
+<p><button id="setp">Сохранить пароль</button></p>
+<p><button id="setf">Включить вход по отпечатку</button></p>
+<p><button id="off">Отключить защиту</button></p><p id="smsg" role="status"></p>
 <label for="tw">Тариф за 1 м³ воды</label><input id="tw" inputmode="decimal">
 <label for="aw">Абонентская плата за воду, в месяц</label><input id="aw" inputmode="decimal">
 <label for="tg">Тариф за 1 м³ газа</label><input id="tg" inputmode="decimal">
@@ -89,7 +105,7 @@ function update(){
       if(used<0)s='Текущее показание меньше прошлого. Проверьте цифры.';
       else{
         s=`Расход ${+used.toFixed(3)} м³`+(t?`, сумма ${money(sum)}`+(fee(k)?` (с абонплатой ${money(fee(k))})`:''):'. Укажите тариф внизу страницы');
-        if(old&&old['p'+k]!=null){const d=used-(old['c'+k]-old['p'+k]);s+=`. К прошлому месяцу ${d>0?'+':''}${+d.toFixed(3)} м³`}
+        if(old&&old['p'+k]!=null){const d=used-(old['c'+k]-old['p'+k]);s+=`. К прошлому месяцу ${d>0?'+':''}${+d.toFixed(3)} м³`;const was=old['c'+k]-old['p'+k];if(was>0&&used>was*1.3)s+=`. ⚠️ Расход вырос на ${Math.round((used/was-1)*100)}%: проверьте цифры и нет ли утечки`}
       }
     }
     $('i'+k).textContent=s;
@@ -100,7 +116,8 @@ function update(){
     if(photos[k])$('v'+k).src=photos[k];
   }
   $('total').textContent=money(total);
-  $('parts').textContent=`${parts.join(', ')}, свет ${money(num($('el').value)||0)}, аренда ${money(num($('rent').value)||0)}, мусор ${money(num($('tr').value)||0)}, интернет ${money(num($('net').value)||0)}`;
+  const rent=num($('rent').value)||0;$('srent').textContent=money(rent);$('sutil').textContent=money(total-rent);
+  $('parts').textContent=`${parts.join(', ')}, свет ${money(num($('el').value)||0)}, мусор ${money(num($('tr').value)||0)}, интернет ${money(num($('net').value)||0)}`;
 }
 function load(){
   const m=$('month').value,r=data.months[m],old=data.months[before(m)];
@@ -114,15 +131,37 @@ function load(){
   for(const id of ['tr','net'])$(id).value=r?r[id]??'':old?.[id]??'';
   $('msg').textContent='';update();archive();
 }
+function chart(){
+  const ms=Object.keys(data.months).sort().slice(-6),box=$('chart');box.textContent=ms.length?'':'Появится после сохранения первого месяца.';
+  if(!ms.length)return;
+  const used=k=>m=>{const o=data.months[before(m)],x=data.months[m];return Math.max(0,x['c'+k]-(o?o['c'+k]:x['p'+k]))};
+  for(const [title,get,unit] of [['Вода, м³',used('w'),''],['Газ, м³',used('g'),''],['Всего к оплате',totalOf,data.set.cur]]){
+    const v=ms.map(get),max=Math.max(...v)||1;
+    box.insertAdjacentHTML('beforeend',`<p class="info"><b>${title}</b></p>`);
+    ms.forEach((m,i)=>{
+      const row=document.createElement('div');row.className='bar';
+      row.innerHTML='<span></span><i></i><em></em>';
+      row.children[0].textContent=m.slice(5)+'.'+m.slice(2,4);
+      row.children[1].style.width=v[i]/max*55+'%';
+      row.children[2].textContent=+v[i].toFixed(2)+' '+unit;
+      box.append(row);
+    });
+  }
+}
+function totalOf(m){
+  const r=data.months[m],prevRec=data.months[before(m)];
+  let t=(r.el||0)+(r.rent||0)+(r.tr||0)+(r.net||0);
+  for(const k in M)t+=r['b'+k]??calc(k,r['c'+k],prevRec?prevRec['c'+k]:r['p'+k],r['t'+k]||num(data.set['t'+k]),r['a'+k]??num(data.set['a'+k])).sum;
+  return t;
+}
 function archive(){
+  chart();
   $('arch').textContent=Object.keys(data.months).length?'':'Пока пусто. Заполните месяц и нажмите «Сохранить месяц».';
   for(const m of Object.keys(data.months).sort().reverse()){
     const b=document.createElement('button');b.className='row';
     const a=document.createElement('span'),s=document.createElement('span');
     a.textContent=new Date(m+'-15').toLocaleDateString('ru',{month:'long',year:'numeric'});
-    const r=data.months[m],prevRec=data.months[before(m)];
-    let t=(r.el||0)+(r.rent||0)+(r.tr||0)+(r.net||0);
-    for(const k in M)t+=r['b'+k]??calc(k,r['c'+k],prevRec?prevRec['c'+k]:r['p'+k],r['t'+k]||num(data.set['t'+k]),r['a'+k]??num(data.set['a'+k])).sum;
+    const t=totalOf(m);
     s.textContent=money(t);b.append(a,s);
     b.onclick=()=>{$('month').value=m;load();scrollTo(0,0)};
     $('arch').append(b);
@@ -138,7 +177,7 @@ $('save').onclick=async()=>{
     if(r['c'+k]==null||r['p'+k]==null||r['c'+k]<r['p'+k]){$('msg').textContent=`${M[k]}: заполните оба показания. Текущее не может быть меньше прошлого.`;return}
   }
   data.months[m]=r;
-  try{await persist();load();$('msg').textContent='Месяц сохранён'}catch(e){$('msg').textContent='Не удалось сохранить. Проверьте свободное место на телефоне.'}
+  try{await persist();load();$('msg').textContent='Месяц сохранён. Скачайте копию (внизу, в настройках) и загрузите на Google Диск, чтобы не потерять фото.'}catch(e){$('msg').textContent='Не удалось сохранить. Проверьте свободное место на телефоне.'}
 };
 for(const k in M){
   $('x'+k).onclick=()=>{delete photos[k];$('f'+k).value='';update()};
@@ -174,13 +213,29 @@ $('share').onclick=async()=>{
   if(!navigator.canShare?.(d)){$('msg').textContent='Этот браузер не умеет делиться фото. Откройте приложение в Chrome или Safari на телефоне.';return}
   try{await navigator.share(d)}catch(e){if(e.name!=='AbortError')$('msg').textContent='Не удалось отправить. Попробуйте ещё раз.'}
 };
+let lock=null,away=0;
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+async function hash(pw,salt){const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:200000},key,256)).join()}
+const saveLock=()=>new Promise((ok,no)=>{const t=db.transaction('s','readwrite');t.objectStore('s').put(lock,'lock');t.oncomplete=ok;t.onabort=no});
+function show(locked){$('lock').hidden=!locked;$('app').hidden=locked;$('finger').hidden=!lock?.cred;$('pin').value='';$('lmsg').textContent=''}
+$('enter').onclick=async()=>{if(await hash($('pin').value,lock.salt)===lock.hash)show(false);else $('lmsg').textContent='Неверный пароль'};
+$('pin').onkeydown=e=>{if(e.key==='Enter')$('enter').click()};
+$('finger').onclick=async()=>{try{await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:lock.cred}],userVerification:'required'}});show(false)}catch(e){$('lmsg').textContent='Не получилось. Войдите по паролю.'}};
+$('setp').onclick=async()=>{const v=$('np').value;if(v.length<4){$('smsg').textContent='Пароль слишком короткий';return}
+  const salt=rnd(16);lock={...lock,salt,hash:await hash(v,salt)};await saveLock();$('np').value='';$('smsg').textContent='Пароль сохранён'};
+$('setf').onclick=async()=>{if(!lock){$('smsg').textContent='Сначала сохраните пароль';return}
+  try{const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Домосчёт'},user:{id:rnd(16),name:'domoschet',displayName:'Домосчёт'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'}}});
+  lock.cred=new Uint8Array(c.rawId);await saveLock();$('smsg').textContent='Вход по отпечатку включён'}catch(e){$('smsg').textContent='Не удалось включить. Проверьте, настроен ли отпечаток в телефоне.'}};
+$('off').onclick=async()=>{lock=null;await saveLock();$('smsg').textContent='Защита отключена'};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(lock&&away&&Date.now()-away>120000)show(true)});
 function start(){theme();for(const id of ['tw','tg','aw','ag','cur'])$(id).value=data.set[id]??'';load()}
 const now=new Date();
 $('month').value=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
 const open=indexedDB.open('arenda',1);
 open.onupgradeneeded=()=>open.result.createObjectStore('s');
-open.onsuccess=()=>{db=open.result;const g=store('readonly').get('data');g.onsuccess=()=>{if(g.result)data=g.result;start()}};
-open.onerror=()=>{$('msg').textContent='Браузер не даёт сохранять данные. Откройте не в режиме инкогнито.';$('save').disabled=true};
+open.onsuccess=()=>{db=open.result;navigator.storage?.persist?.();const g=store('readonly').get('data');g.onsuccess=()=>{if(g.result)data=g.result;start();const l=store('readonly').get('lock');l.onsuccess=()=>{lock=l.result||null;show(!!lock)}}};
+open.onerror=()=>{$('app').hidden=false;$('msg').textContent='Браузер не даёт сохранять данные. Откройте не в режиме инкогнито.';$('save').disabled=true};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
