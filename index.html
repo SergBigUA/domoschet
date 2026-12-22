@@ -49,7 +49,9 @@ summary{cursor:pointer;font-weight:600}
 <section><h2>Архив</h2><div id="arch"></div></section>
 <section><details><summary>Тарифы и резервная копия</summary>
 <label for="tw">Тариф за 1 м³ воды</label><input id="tw" inputmode="decimal">
+<label for="aw">Абонентская плата за воду, в месяц</label><input id="aw" inputmode="decimal">
 <label for="tg">Тариф за 1 м³ газа</label><input id="tg" inputmode="decimal">
+<label for="ag">Абонентская плата за газ, в месяц</label><input id="ag" inputmode="decimal">
 <label for="cur">Валюта</label><input id="cur">
 <p><button id="exp">Скачать копию</button></p>
 <label for="imp">Восстановить из копии</label><input type="file" id="imp" accept=".json">
@@ -71,21 +73,22 @@ for(const k in M)$('meters').insertAdjacentHTML('beforeend',`<section><h2>${M[k]
 <img id="v${k}" alt="Фото: ${M[k]}" hidden><button id="x${k}" hidden>Удалить фото</button></section>`);
 
 function before(m){return Object.keys(data.months).filter(x=>x<m).sort().pop()}
-function calc(k,cur,prev,tariff){
+function calc(k,cur,prev,tariff,fee){
   const used=cur!=null&&prev!=null?cur-prev:null;
-  return {used,sum:used>0&&tariff?Math.round(used*tariff*100)/100:0};
+  return {used,sum:used>=0&&used!=null?Math.round((used*(tariff||0)+(fee||0))*100)/100:0};
 }
 function tariff(k){const r=data.months[$('month').value];return (r&&r['t'+k])||num(data.set['t'+k])}
+function fee(k){const r=data.months[$('month').value];return r?.['a'+k]??num(data.set['a'+k])}
 function update(){
   const m=$('month').value,old=data.months[before(m)];
   let total=['el','rent','tr','net'].reduce((a,id)=>a+(num($(id).value)||0),0),parts=[];
   for(const k in M){
-    const prev=num($('p'+k).value),t=tariff(k),{used,sum}=calc(k,num($('c'+k).value),prev,t);
+    const prev=num($('p'+k).value),t=tariff(k),{used,sum}=calc(k,num($('c'+k).value),prev,t,fee(k));
     let s='';
     if(used!=null){
       if(used<0)s='Текущее показание меньше прошлого. Проверьте цифры.';
       else{
-        s=`Расход ${+used.toFixed(3)} м³`+(t?`, сумма ${money(sum)}`:'. Укажите тариф внизу страницы');
+        s=`Расход ${+used.toFixed(3)} м³`+(t?`, сумма ${money(sum)}`+(fee(k)?` (с абонплатой ${money(fee(k))})`:''):'. Укажите тариф внизу страницы');
         if(old&&old['p'+k]!=null){const d=used-(old['c'+k]-old['p'+k]);s+=`. К прошлому месяцу ${d>0?'+':''}${+d.toFixed(3)} м³`}
       }
     }
@@ -119,7 +122,7 @@ function archive(){
     a.textContent=new Date(m+'-15').toLocaleDateString('ru',{month:'long',year:'numeric'});
     const r=data.months[m],prevRec=data.months[before(m)];
     let t=(r.el||0)+(r.rent||0)+(r.tr||0)+(r.net||0);
-    for(const k in M)t+=r['b'+k]??calc(k,r['c'+k],prevRec?prevRec['c'+k]:r['p'+k],r['t'+k]||num(data.set['t'+k])).sum;
+    for(const k in M)t+=r['b'+k]??calc(k,r['c'+k],prevRec?prevRec['c'+k]:r['p'+k],r['t'+k]||num(data.set['t'+k]),r['a'+k]??num(data.set['a'+k])).sum;
     s.textContent=money(t);b.append(a,s);
     b.onclick=()=>{$('month').value=m;load();scrollTo(0,0)};
     $('arch').append(b);
@@ -131,7 +134,7 @@ $('save').onclick=async()=>{
   const m=$('month').value;if(!m)return;
   const r={el:num($('el').value),rent:num($('rent').value),tr:num($('tr').value),net:num($('net').value),photos:{...photos}};
   for(const k in M){
-    r['p'+k]=num($('p'+k).value);r['c'+k]=num($('c'+k).value);r['t'+k]=tariff(k);r['b'+k]=num($('b'+k).value);
+    r['p'+k]=num($('p'+k).value);r['c'+k]=num($('c'+k).value);r['t'+k]=tariff(k);r['a'+k]=fee(k);r['b'+k]=num($('b'+k).value);
     if(r['c'+k]==null||r['p'+k]==null||r['c'+k]<r['p'+k]){$('msg').textContent=`${M[k]}: заполните оба показания. Текущее не может быть меньше прошлого.`;return}
   }
   data.months[m]=r;
@@ -149,7 +152,7 @@ for(const k in M){
   };
 }
 for(const id of ['pw','cw','pg','cg','bw','bg','el','rent','tr','net'])$(id).oninput=update;
-for(const id of ['tw','tg','cur'])$(id).onchange=async()=>{data.set[id]=$(id).value;await persist();update();archive()};
+for(const id of ['tw','tg','aw','ag','cur'])$(id).onchange=async()=>{data.set[id]=$(id).value;await persist();update();archive()};
 $('month').onchange=load;
 $('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='arenda-kopiya.json';a.click()};
 $('imp').onchange=async e=>{
@@ -171,7 +174,7 @@ $('share').onclick=async()=>{
   if(!navigator.canShare?.(d)){$('msg').textContent='Этот браузер не умеет делиться фото. Откройте приложение в Chrome или Safari на телефоне.';return}
   try{await navigator.share(d)}catch(e){if(e.name!=='AbortError')$('msg').textContent='Не удалось отправить. Попробуйте ещё раз.'}
 };
-function start(){theme();for(const id of ['tw','tg','cur'])$(id).value=data.set[id];load()}
+function start(){theme();for(const id of ['tw','tg','aw','ag','cur'])$(id).value=data.set[id]??'';load()}
 const now=new Date();
 $('month').value=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
 const open=indexedDB.open('arenda',1);
