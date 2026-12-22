@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Домосчёт</title>
+<style>
+:root{color-scheme:light;--bg:#f5f2ff;--card:#fff;--ink:#221a45;--mut:#655c8a;--line:#ddd5f5;--acc:#5b35c9;--on:#fff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#16112b;--card:#221b3d;--ink:#f1edff;--mut:#b3a9d6;--line:#3d3366;--acc:#ff9a7a;--on:#2a0f1f}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#16112b;--card:#221b3d;--ink:#f1edff;--mut:#b3a9d6;--line:#3d3366;--acc:#ff9a7a;--on:#2a0f1f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:480px;margin:auto;padding:16px}
+section{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px}
+h2{font-size:18px;margin:0 0 8px}
+label{display:block;color:var(--mut);font-size:14px;margin-top:8px}
+input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
+button{cursor:pointer}
+.main{background:var(--acc);color:var(--on);border:0;font-weight:600}
+.total{background:linear-gradient(135deg,#4a25b8,#a62a7a 60%,#c2413b);color:#fff}
+h1{margin:0;font-size:32px;font-weight:900;color:var(--acc)}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+header button{width:auto}
+.total b{display:block;font-size:40px;font-variant-numeric:tabular-nums}
+.info{margin:8px 0 0;font-variant-numeric:tabular-nums}
+img{max-width:100%;border-radius:8px;margin-top:8px}
+.row{display:flex;justify-content:space-between;text-align:left;margin-top:8px}
+summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<header><h1>🏡 Домосчёт</h1><button id="theme"></button></header>
+<label for="month">Месяц</label><input type="month" id="month">
+<section class="total" style="margin-top:12px">К оплате<b id="total">0</b><span id="parts"></span></section>
+<div id="meters"></div>
+<section>
+<label for="el">Свет, сумма</label><input id="el" inputmode="decimal">
+<label for="rent">Аренда</label><input id="rent" inputmode="decimal">
+<label for="tr">Мусор</label><input id="tr" inputmode="decimal">
+<label for="net">Интернет</label><input id="net" inputmode="decimal">
+</section>
+<button class="main" id="save">Сохранить месяц</button>
+<p><button id="share">Отправить фото арендодателю</button></p>
+<p id="msg" role="status"></p>
+<section><h2>Архив</h2><div id="arch"></div></section>
+<section><details><summary>Тарифы и резервная копия</summary>
+<label for="tw">Тариф за 1 м³ воды</label><input id="tw" inputmode="decimal">
+<label for="tg">Тариф за 1 м³ газа</label><input id="tg" inputmode="decimal">
+<label for="cur">Валюта</label><input id="cur">
+<p><button id="exp">Скачать копию</button></p>
+<label for="imp">Восстановить из копии</label><input type="file" id="imp" accept=".json">
+</details></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const M={w:'Вода',g:'Газ'};
+let data={set:{tw:'',tg:'',cur:'€'},months:{}},db,photos={};
+const num=v=>{v=String(v??'').trim().replace(',','.');return v===''||isNaN(v)||+v<0?null:+v};
+const money=v=>v.toFixed(2)+' '+data.set.cur;
+for(const k in M)$('meters').insertAdjacentHTML('beforeend',`<section><h2>${M[k]}</h2>
+<label for="p${k}">Прошлое показание</label><input id="p${k}" inputmode="decimal">
+<label for="c${k}">Текущее показание</label><input id="c${k}" inputmode="decimal">
+<p class="info" id="i${k}"></p>
+<label for="b${k}">Сумма от арендодателя</label><input id="b${k}" inputmode="decimal">
+<p class="info" id="d${k}"></p>
+<label for="f${k}">Фото счётчика</label><input type="file" id="f${k}" accept="image/*">
+<img id="v${k}" alt="Фото: ${M[k]}" hidden><button id="x${k}" hidden>Удалить фото</button></section>`);
+
+function before(m){return Object.keys(data.months).filter(x=>x<m).sort().pop()}
+function calc(k,cur,prev,tariff){
+  const used=cur!=null&&prev!=null?cur-prev:null;
+  return {used,sum:used>0&&tariff?Math.round(used*tariff*100)/100:0};
+}
+function tariff(k){const r=data.months[$('month').value];return (r&&r['t'+k])||num(data.set['t'+k])}
+function update(){
+  const m=$('month').value,old=data.months[before(m)];
+  let total=['el','rent','tr','net'].reduce((a,id)=>a+(num($(id).value)||0),0),parts=[];
+  for(const k in M){
+    const prev=num($('p'+k).value),t=tariff(k),{used,sum}=calc(k,num($('c'+k).value),prev,t);
+    let s='';
+    if(used!=null){
+      if(used<0)s='Текущее показание меньше прошлого. Проверьте цифры.';
+      else{
+        s=`Расход ${+used.toFixed(3)} м³`+(t?`, сумма ${money(sum)}`:'. Укажите тариф внизу страницы');
+        if(old&&old['p'+k]!=null){const d=used-(old['c'+k]-old['p'+k]);s+=`. К прошлому месяцу ${d>0?'+':''}${+d.toFixed(3)} м³`}
+      }
+    }
+    $('i'+k).textContent=s;
+    const bill=num($('b'+k).value),diff=bill==null?0:bill-sum;
+    $('d'+k).textContent=bill==null||!(used>=0)||!t?'':Math.abs(diff)<0.01?'✅ Совпадает с нашим расчётом':`⚠️ Наш расчёт ${money(sum)}. Выставлено на ${money(Math.abs(diff))} ${diff>0?'больше':'меньше'}`;
+    total+=bill??sum;parts.push(`${M[k].toLowerCase()} ${money(bill??sum)}`);
+    $('v'+k).hidden=$('x'+k).hidden=!photos[k];
+    if(photos[k])$('v'+k).src=photos[k];
+  }
+  $('total').textContent=money(total);
+  $('parts').textContent=`${parts.join(', ')}, свет ${money(num($('el').value)||0)}, аренда ${money(num($('rent').value)||0)}, мусор ${money(num($('tr').value)||0)}, интернет ${money(num($('net').value)||0)}`;
+}
+function load(){
+  const m=$('month').value,r=data.months[m],old=data.months[before(m)];
+  for(const k in M){
+    $('p'+k).value=old?old['c'+k]??'':r?.['p'+k]??'';
+    $('p'+k).readOnly=!!old;
+    $('c'+k).value=r?.['c'+k]??'';$('b'+k).value=r?.['b'+k]??'';$('f'+k).value='';
+  }
+  photos={...r?.photos};
+  $('el').value=r?.el??'';$('rent').value=r?r.rent??'':old?.rent??'';
+  for(const id of ['tr','net'])$(id).value=r?r[id]??'':old?.[id]??'';
+  $('msg').textContent='';update();archive();
+}
+function archive(){
+  $('arch').textContent=Object.keys(data.months).length?'':'Пока пусто. Заполните месяц и нажмите «Сохранить месяц».';
+  for(const m of Object.keys(data.months).sort().reverse()){
+    const b=document.createElement('button');b.className='row';
+    const a=document.createElement('span'),s=document.createElement('span');
+    a.textContent=new Date(m+'-15').toLocaleDateString('ru',{month:'long',year:'numeric'});
+    const r=data.months[m],prevRec=data.months[before(m)];
+    let t=(r.el||0)+(r.rent||0)+(r.tr||0)+(r.net||0);
+    for(const k in M)t+=r['b'+k]??calc(k,r['c'+k],prevRec?prevRec['c'+k]:r['p'+k],r['t'+k]||num(data.set['t'+k])).sum;
+    s.textContent=money(t);b.append(a,s);
+    b.onclick=()=>{$('month').value=m;load();scrollTo(0,0)};
+    $('arch').append(b);
+  }
+}
+const store=mode=>db.transaction('s',mode).objectStore('s');
+function persist(){return new Promise((ok,no)=>{const t=db.transaction('s','readwrite');t.objectStore('s').put(data,'data');t.oncomplete=ok;t.onerror=t.onabort=no})}
+$('save').onclick=async()=>{
+  const m=$('month').value;if(!m)return;
+  const r={el:num($('el').value),rent:num($('rent').value),tr:num($('tr').value),net:num($('net').value),photos:{...photos}};
+  for(const k in M){
+    r['p'+k]=num($('p'+k).value);r['c'+k]=num($('c'+k).value);r['t'+k]=tariff(k);r['b'+k]=num($('b'+k).value);
+    if(r['c'+k]==null||r['p'+k]==null||r['c'+k]<r['p'+k]){$('msg').textContent=`${M[k]}: заполните оба показания. Текущее не может быть меньше прошлого.`;return}
+  }
+  data.months[m]=r;
+  try{await persist();load();$('msg').textContent='Месяц сохранён'}catch(e){$('msg').textContent='Не удалось сохранить. Проверьте свободное место на телефоне.'}
+};
+for(const k in M){
+  $('x'+k).onclick=()=>{delete photos[k];$('f'+k).value='';update()};
+  $('f'+k).onchange=async e=>{
+    if(!e.target.files[0])return;
+    try{
+      const img=await createImageBitmap(e.target.files[0]),z=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement('canvas');
+      c.width=img.width*z;c.height=img.height*z;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      photos[k]=c.toDataURL('image/jpeg',.7);update();
+    }catch(x){$('msg').textContent='Не удалось открыть фото. Выберите JPG или PNG.'}
+  };
+}
+for(const id of ['pw','cw','pg','cg','bw','bg','el','rent','tr','net'])$(id).oninput=update;
+for(const id of ['tw','tg','cur'])$(id).onchange=async()=>{data.set[id]=$(id).value;await persist();update();archive()};
+$('month').onchange=load;
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='arenda-kopiya.json';a.click()};
+$('imp').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    if(!d.set||!d.months)throw 0;
+    if(!confirm('Заменить все данные данными из копии?'))return;
+    data=d;await persist();start();
+  }catch(x){$('msg').textContent='Этот файл не похож на копию приложения.'}
+};
+const themes={auto:'Тема: авто',light:'☀️ Светлая',dark:'🌙 Тёмная'};
+function theme(){const t=themes[data.set.theme]?data.set.theme:'auto';document.documentElement.dataset.theme=t;$('theme').textContent=themes[t]}
+$('theme').onclick=async()=>{const k=Object.keys(themes);data.set.theme=k[(k.indexOf(data.set.theme||'auto')+1)%3];theme();await persist()};
+$('share').onclick=async()=>{
+  const m=$('month').value;
+  const files=Object.keys(M).filter(k=>photos[k]).map(k=>new File([Uint8Array.from(atob(photos[k].split(',')[1]),c=>c.charCodeAt(0))],`${k==='w'?'voda':'gaz'}-${m}.jpg`,{type:'image/jpeg'}));
+  if(!files.length){$('msg').textContent='Сначала прикрепите фото счётчика.';return}
+  const d={files};
+  if(!navigator.canShare?.(d)){$('msg').textContent='Этот браузер не умеет делиться фото. Откройте приложение в Chrome или Safari на телефоне.';return}
+  try{await navigator.share(d)}catch(e){if(e.name!=='AbortError')$('msg').textContent='Не удалось отправить. Попробуйте ещё раз.'}
+};
+function start(){theme();for(const id of ['tw','tg','cur'])$(id).value=data.set[id];load()}
+const now=new Date();
+$('month').value=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+const open=indexedDB.open('arenda',1);
+open.onupgradeneeded=()=>open.result.createObjectStore('s');
+open.onsuccess=()=>{db=open.result;const g=store('readonly').get('data');g.onsuccess=()=>{if(g.result)data=g.result;start()}};
+open.onerror=()=>{$('msg').textContent='Браузер не даёт сохранять данные. Откройте не в режиме инкогнито.';$('save').disabled=true};
+</script>
+</body>
+</html>
