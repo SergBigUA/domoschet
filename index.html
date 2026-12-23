@@ -32,6 +32,11 @@ header button{width:auto}
 .bar{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:4px}
 .bar span{width:64px}
 .bar i{display:block;height:12px;background:var(--acc);border-radius:6px}
+.year{display:flex;align-items:center;justify-content:space-between;margin:10px 0}
+.year button{width:64px}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#grid .sel{background:var(--acc);color:var(--on);font-weight:700}
+#grid .has{border:2px solid var(--acc)}
 .info{margin:8px 0 0;font-variant-numeric:tabular-nums}
 img{max-width:100%;border-radius:8px;margin-top:8px}
 .row{display:flex;justify-content:space-between;text-align:left;margin-top:8px}
@@ -45,7 +50,10 @@ summary{cursor:pointer;font-weight:600}
 <p id="lmsg" role="status"></p></section></main>
 <main id="app" hidden>
 <header><h1>🏡 Домосчёт</h1><button id="theme"></button></header>
-<label for="month">Месяц</label><input type="month" id="month">
+<input type="hidden" id="month">
+<section><details id="pick"><summary id="mname"></summary>
+<div class="year"><button id="yprev" aria-label="Предыдущий год">‹</button><b id="yname"></b><button id="ynext" aria-label="Следующий год">›</button></div>
+<div id="grid"></div></details></section>
 <section class="total" style="margin-top:12px">К оплате<b id="total">0</b><div class="split"><div>🏠 Аренда<strong id="srent"></strong></div><div>💡 Коммунальные<strong id="sutil"></strong></div></div><small id="parts"></small></section>
 <div id="meters"></div>
 <section>
@@ -57,8 +65,8 @@ summary{cursor:pointer;font-weight:600}
 <button class="main" id="save">Сохранить месяц</button>
 <p><button id="share">Отправить фото арендодателю</button></p>
 <p id="msg" role="status"></p>
-<section><h2>График за 6 месяцев</h2><div id="chart"></div></section>
-<section><h2>Архив</h2><div id="arch"></div></section>
+<section><details><summary>📊 График за 6 месяцев</summary><div id="chart"></div></details></section>
+<section><details><summary>🗂 Архив</summary><div id="arch"></div></details></section>
 <section><details><summary>Тарифы, защита и резервная копия</summary>
 <label for="np">Новый пароль (не короче 4 знаков)</label><input type="password" id="np">
 <p><button id="setp">Сохранить пароль</button></p>
@@ -119,7 +127,22 @@ function update(){
   const rent=num($('rent').value)||0;$('srent').textContent=money(rent);$('sutil').textContent=money(total-rent);
   $('parts').textContent=`${parts.join(', ')}, свет ${money(num($('el').value)||0)}, мусор ${money(num($('tr').value)||0)}, интернет ${money(num($('net').value)||0)}`;
 }
+const mname=m=>new Date(m+'-15').toLocaleDateString('ru',{month:'long',year:'numeric'});
+let year;
+function picker(){
+  const cur=$('month').value;$('mname').textContent='📅 '+mname(cur);$('yname').textContent=year;$('grid').textContent='';
+  for(let i=1;i<=12;i++){
+    const m=year+'-'+String(i).padStart(2,'0'),b=document.createElement('button');
+    b.textContent=new Date(m+'-15').toLocaleDateString('ru',{month:'short'}).replace('.','');
+    b.className=m===cur?'sel':data.months[m]?'has':'';
+    b.onclick=()=>{$('month').value=m;$('pick').open=false;load()};
+    $('grid').append(b);
+  }
+}
+$('yprev').onclick=()=>{year--;picker()};
+$('ynext').onclick=()=>{year++;picker()};
 function load(){
+  year=+$('month').value.slice(0,4);picker();
   const m=$('month').value,r=data.months[m],old=data.months[before(m)];
   for(const k in M){
     $('p'+k).value=old?old['c'+k]??'':r?.['p'+k]??'';
@@ -192,7 +215,6 @@ for(const k in M){
 }
 for(const id of ['pw','cw','pg','cg','bw','bg','el','rent','tr','net'])$(id).oninput=update;
 for(const id of ['tw','tg','aw','ag','cur'])$(id).onchange=async()=>{data.set[id]=$(id).value;await persist();update();archive()};
-$('month').onchange=load;
 $('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='arenda-kopiya.json';a.click()};
 $('imp').onchange=async e=>{
   try{
