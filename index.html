@@ -17,7 +17,7 @@ main{max-width:480px;margin:auto;padding:16px}
 section{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px}
 h2{font-size:18px;margin:0 0 8px}
 label{display:block;color:var(--mut);font-size:14px;margin-top:8px}
-input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
+input,button,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
 button{cursor:pointer}
 .main{background:var(--acc);color:var(--on);border:0;font-weight:600}
 .total{background:linear-gradient(135deg,#4a25b8,#a62a7a 60%,#c2413b);color:#fff}
@@ -37,6 +37,8 @@ header button{width:auto}
 #grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 #grid .sel{background:var(--acc);color:var(--on);font-weight:700}
 #grid .has{border:2px solid var(--acc)}
+#go{font-size:28px;padding:40px 12px;margin-top:24px}
+summary{padding:4px 0}
 .info{margin:8px 0 0;font-variant-numeric:tabular-nums}
 img{max-width:100%;border-radius:8px;margin-top:8px}
 .row{display:flex;justify-content:space-between;text-align:left;margin-top:8px}
@@ -51,17 +53,20 @@ summary{cursor:pointer;font-weight:600}
 <main id="app" hidden>
 <header><h1>🏡 Домосчёт</h1><button id="theme"></button></header>
 <input type="hidden" id="month">
+<button class="main" id="go"></button>
+<div id="body" hidden>
 <section><details id="pick"><summary id="mname"></summary>
 <div class="year"><button id="yprev" aria-label="Предыдущий год">‹</button><b id="yname"></b><button id="ynext" aria-label="Следующий год">›</button></div>
 <div id="grid"></div></details></section>
 <section class="total" style="margin-top:12px">К оплате<b id="total">0</b><div class="split"><div>🏠 Аренда<strong id="srent"></strong></div><div>💡 Коммунальные<strong id="sutil"></strong></div></div><small id="parts"></small></section>
 <div id="meters"></div>
-<section>
+<section><details><summary>💳 Свет, аренда, мусор, интернет</summary>
 <label for="el">Свет, сумма</label><input id="el" inputmode="decimal">
 <label for="rent">Аренда</label><input id="rent" inputmode="decimal">
 <label for="tr">Мусор</label><input id="tr" inputmode="decimal">
 <label for="net">Интернет</label><input id="net" inputmode="decimal">
-</section>
+</details></section>
+<section><details><summary>📝 Прочее</summary><label for="note">Пометки и примечания за месяц</label><textarea id="note" rows="4"></textarea></details></section>
 <button class="main" id="save">Сохранить месяц</button>
 <p><button id="share">Отправить фото арендодателю</button></p>
 <p id="msg" role="status"></p>
@@ -80,6 +85,7 @@ summary{cursor:pointer;font-weight:600}
 <p><button id="exp">Скачать копию</button></p>
 <label for="imp">Восстановить из копии</label><input type="file" id="imp" accept=".json">
 </details></section>
+</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -87,14 +93,14 @@ const M={w:'Вода',g:'Газ'};
 let data={set:{tw:'',tg:'',cur:'€'},months:{}},db,photos={};
 const num=v=>{v=String(v??'').trim().replace(',','.');return v===''||isNaN(v)||+v<0?null:+v};
 const money=v=>v.toFixed(2)+' '+data.set.cur;
-for(const k in M)$('meters').insertAdjacentHTML('beforeend',`<section><h2>${M[k]}</h2>
+for(const k in M)$('meters').insertAdjacentHTML('beforeend',`<section><details><summary>${k==='w'?'💧':'🔥'} ${M[k]}</summary>
 <label for="p${k}">Прошлое показание</label><input id="p${k}" inputmode="decimal">
 <label for="c${k}">Текущее показание</label><input id="c${k}" inputmode="decimal">
 <p class="info" id="i${k}"></p>
 <label for="b${k}">Сумма от арендодателя</label><input id="b${k}" inputmode="decimal">
 <p class="info" id="d${k}"></p>
 <label for="f${k}">Фото счётчика</label><input type="file" id="f${k}" accept="image/*">
-<img id="v${k}" alt="Фото: ${M[k]}" hidden><button id="x${k}" hidden>Удалить фото</button></section>`);
+<img id="v${k}" alt="Фото: ${M[k]}" hidden><button id="x${k}" hidden>Удалить фото</button></details></section>`);
 
 function before(m){return Object.keys(data.months).filter(x=>x<m).sort().pop()}
 function calc(k,cur,prev,tariff,fee){
@@ -130,7 +136,7 @@ function update(){
 const mname=m=>new Date(m+'-15').toLocaleDateString('ru',{month:'long',year:'numeric'});
 let year;
 function picker(){
-  const cur=$('month').value;$('mname').textContent='📅 '+mname(cur);$('yname').textContent=year;$('grid').textContent='';
+  const cur=$('month').value;$('mname').textContent='📅 '+mname(cur);$('go').textContent='📅 '+mname(cur);$('yname').textContent=year;$('grid').textContent='';
   for(let i=1;i<=12;i++){
     const m=year+'-'+String(i).padStart(2,'0'),b=document.createElement('button');
     b.textContent=new Date(m+'-15').toLocaleDateString('ru',{month:'short'}).replace('.','');
@@ -139,6 +145,7 @@ function picker(){
     $('grid').append(b);
   }
 }
+$('go').onclick=()=>{$('go').hidden=true;$('body').hidden=false};
 $('yprev').onclick=()=>{year--;picker()};
 $('ynext').onclick=()=>{year++;picker()};
 function load(){
@@ -150,7 +157,7 @@ function load(){
     $('c'+k).value=r?.['c'+k]??'';$('b'+k).value=r?.['b'+k]??'';$('f'+k).value='';
   }
   photos={...r?.photos};
-  $('el').value=r?.el??'';$('rent').value=r?r.rent??'':old?.rent??'';
+  $('el').value=r?.el??'';$('note').value=r?.note??'';$('rent').value=r?r.rent??'':old?.rent??'';
   for(const id of ['tr','net'])$(id).value=r?r[id]??'':old?.[id]??'';
   $('msg').textContent='';update();archive();
 }
@@ -194,10 +201,10 @@ const store=mode=>db.transaction('s',mode).objectStore('s');
 function persist(){return new Promise((ok,no)=>{const t=db.transaction('s','readwrite');t.objectStore('s').put(data,'data');t.oncomplete=ok;t.onerror=t.onabort=no})}
 $('save').onclick=async()=>{
   const m=$('month').value;if(!m)return;
-  const r={el:num($('el').value),rent:num($('rent').value),tr:num($('tr').value),net:num($('net').value),photos:{...photos}};
+  const r={el:num($('el').value),rent:num($('rent').value),tr:num($('tr').value),net:num($('net').value),note:$('note').value.trim(),photos:{...photos}};
   for(const k in M){
     r['p'+k]=num($('p'+k).value);r['c'+k]=num($('c'+k).value);r['t'+k]=tariff(k);r['a'+k]=fee(k);r['b'+k]=num($('b'+k).value);
-    if(r['c'+k]==null||r['p'+k]==null||r['c'+k]<r['p'+k]){$('msg').textContent=`${M[k]}: заполните оба показания. Текущее не может быть меньше прошлого.`;return}
+    if(r['c'+k]==null||r['p'+k]==null||r['c'+k]<r['p'+k]){$('c'+k).closest('details').open=true;$('msg').textContent=`${M[k]}: заполните оба показания. Текущее не может быть меньше прошлого.`;return}
   }
   data.months[m]=r;
   try{await persist();load();$('msg').textContent='Месяц сохранён. Скачайте копию (внизу, в настройках) и загрузите на Google Диск, чтобы не потерять фото.'}catch(e){$('msg').textContent='Не удалось сохранить. Проверьте свободное место на телефоне.'}
